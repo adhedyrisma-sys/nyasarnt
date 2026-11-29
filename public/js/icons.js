@@ -189,3 +189,17 @@ export function trainConsist(color, cars = 8) {
   </svg>`;
   return rasterize(svg, W, H);
 }
+
+// Penanda halte: pin hijau dengan papan halte clay (muncul hanya saat halte dicari/dipilih)
+export function haltePin(px = 80) {
+  const h = Math.round(px * 1.15);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 115" width="${px}" height="${h}">
+    <defs>${clayFilter('c', 0.8)}${dropShadow('d')}</defs>
+    <g filter="url(#d)">
+      <path d="M50 4C26 4 8 21 8 44c0 26 42 66 42 66s42-40 42-66C92 21 74 4 50 4z" fill="#5fbf4a" filter="url(#c)"/>
+      <circle cx="50" cy="44" r="29" fill="#f6fbf2" filter="url(#c)"/>
+      <g transform="translate(29 23) scale(.42)">${ART.halte('c')}</g>
+    </g>
+  </svg>`;
+  return rasterize(svg, px, h);
+}

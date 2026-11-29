@@ -1,5 +1,5 @@
 import { mascotImg } from './mascots.js';
-import { icon, cctvPin, trainConsist, routePill } from './icons.js';
+import { icon, cctvPin, haltePin, trainConsist, routePill } from './icons.js';
 import { loadAreas, nearestArea, forecast, upcoming, rainNote, iconFor } from './weather.js';
 import { prepare, busesNow, trainsNow, nextTrains, nextBuses, stopGroup, jakartaNow, fmtClock, dist } from './sim.js';
 
@@ -159,11 +159,14 @@ async function addLayers() {
 
   // halte
   map.addSource('stops', { type: 'geojson', data: { type: 'FeatureCollection', features: BUS.stops.map((s, i) => ({ type: 'Feature', id: i, properties: { i, name: s.name }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) } });
-  map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13.5,
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13.5, 2.5, 17, 6], 'circle-color': '#fff', 'circle-stroke-color': '#8b93b8', 'circle-stroke-width': 1.5 } });
-  map.addLayer({ id: 'stops-label', type: 'symbol', source: 'stops', minzoom: 15.5,
-    layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true },
-    paint: { 'text-color': '#5b6075', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
+  // halte tidak digambar semua: hanya yang sedang dicari (terdekat/hasil cari) atau dipilih
+  map.addImage('halte', await haltePin(80), { pixelRatio: 2 });
+  const none = ['in', ['get', 'i'], ['literal', []]];
+  map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', filter: none,
+    layout: { 'icon-image': 'halte', 'icon-anchor': 'bottom', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 16, 1], 'icon-allow-overlap': true } });
+  map.addLayer({ id: 'stops-label', type: 'symbol', source: 'stops', filter: none, minzoom: 13.5,
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': [0, 0.3], 'text-anchor': 'top', 'text-optional': true },
+    paint: { 'text-color': '#2f6b22', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
 
   // stasiun
   map.addSource('stations', { type: 'geojson', data: { type: 'FeatureCollection', features: TRAIN.stations.map((s) => ({ type: 'Feature', properties: { name: s.name, lines: s.lines.join(',') }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) } });
@@ -217,13 +220,16 @@ async function addLayers() {
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
   map.on('click', (e) => {
-    const order = ['cctv-cluster', 'cctv', 'trains', 'buses-label', 'buses', 'stations', 'stops'];
+    const order = ['flood-spots', 'flood-tma', 'flood-pumps', 'cctv-cluster', 'cctv', 'trains', 'buses-label', 'buses', 'stations', 'stops'];
     const box = [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]];
     for (const id of order) {
       if (!map.getLayer(id) || map.getLayoutProperty(id, 'visibility') === 'none') continue;
       const f = map.queryRenderedFeatures(box, { layers: [id] })[0];
       if (!f) continue;
       const p = f.properties;
+      if (id === 'flood-spots') return showFloodSpot(FLOOD.genangan[p.i]);
+      if (id === 'flood-tma') return showTma(FLOOD.tma[p.i]);
+      if (id === 'flood-pumps') return showPump(FLOOD.pompa[p.i]);
       if (id === 'cctv-cluster') {
         map.getSource('cctv').getClusterExpansionZoom(p.cluster_id).then((z) => map.easeTo({ center: f.geometry.coordinates, zoom: z + 0.3 }));
         return;
@@ -326,7 +332,22 @@ document.getElementById('tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
   if (b) setTab(b.dataset.tab);
 });
+function showStopsOnMap(idx) {
+  state.shownStops = idx || [];
+  const f = ['in', ['get', 'i'], ['literal', state.shownStops]];
+  if (map.getLayer('stops')) { map.setFilter('stops', f); map.setFilter('stops-label', f); }
+}
+// halte terdekat: satu titik per nama halte, maksimal 10, dalam 2 km
+function nearestStops(loc, n = 10) {
+  const seen = new Set(), out = [];
+  BUS.stops.map((s, i) => ({ s, i, d: dist(loc, [s.lon, s.lat]) })).filter((x) => x.d < 2000).sort((a, b) => a.d - b.d)
+    .forEach((x) => { if (out.length < n && !seen.has(x.s.name)) { seen.add(x.s.name); out.push(x); } });
+  return out;
+}
+
 function setTab(tab) {
+  if (tab !== 'halte' && state.tab === 'halte') showStopsOnMap([]);
+  if (tab !== 'banjir') hideFlood();
   state.tab = tab;
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   if (tab !== 'rute') highlightRoute(null);
@@ -337,7 +358,7 @@ function setTab(tab) {
 
 function render() {
   if (!BUS) return;
-  const fn = { peta: renderHome, rute: renderRoutes, halte: renderStops, cctv: renderCams, lainnya: renderMore }[state.tab];
+  const fn = { peta: renderHome, rute: renderRoutes, halte: renderStops, cctv: renderCams, lainnya: renderMore, banjir: renderFlood }[state.tab];
   view.innerHTML = fn();
   view.classList.remove('enter');
   void view.offsetWidth; // mulai ulang animasi masuk
@@ -393,7 +414,7 @@ function renderHome() {
     <div class="minis">
       <button class="mini" data-act="nearby"><span class="ic">${icon('halte', 52)}</span>Halte dekat</button>
       <button class="mini" data-tab-go="rute"><span class="ic">${icon('route', 52)}</span>Semua rute</button>
-      <a class="mini" href="https://pantaubanjir.jakarta.go.id/" target="_blank" rel="noopener"><span class="ic">${icon('banjir', 52)}</span>Banjir</a>
+      <button class="mini" data-act="flood"><span class="ic">${icon('banjir', 52)}</span>Banjir</button>
       <button class="mini" data-tab-go="lainnya"><span class="ic">${icon('more', 52)}</span>Lainnya</button>
     </div>
     <div class="sec-title"><h3>Untukmu</h3></div>
@@ -483,9 +504,11 @@ function stopRow({ s, i, d }) {
     <span class="side">${d != null ? (d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`) : `${routes.length} rute`}</span></button>`;
 }
 function renderStops() {
+  queueMicrotask(() => { if (state.userLoc) showStopsOnMap(nearestStops(state.userLoc).flatMap((x) => stopGroup(BUS, x.i).idx)); });
   return `<h2 class="page-title">Halte</h2>${searchBox('Cari nama halte')}
     <button class="pill-btn dark" data-act="nearby" style="margin-bottom:14px">${state.userLoc ? 'Perbarui lokasiku' : 'Tampilkan halte terdekat'}</button>
-    <div class="group-title">${state.userLoc ? 'Terdekat darimu' : 'Halte tersibuk'}</div>
+    ${state.locFallback ? '<div class="about" style="margin-bottom:10px">Lokasimu tidak diizinkan, jadi halte dicari dari <b>tengah peta</b>.</div>' : ''}
+    <div class="group-title">${state.userLoc ? (state.locFallback ? 'Terdekat dari tengah peta' : 'Terdekat darimu') : 'Halte tersibuk'}</div>
     <div class="list" id="stopList">${stopList().map(stopRow).join('')}</div>`;
 }
 
@@ -555,6 +578,8 @@ function act(a) {
   if (a === 'focus-train') { state.layers.kereta = true; applyLayers(); state.routeKind = 'kereta'; setTab('rute'); map.flyTo({ center: [106.83, -6.25], zoom: 10.6 }); }
   if (a === 'show-station') showStation(state.station);
   if (a === 'export-fixes') exportCamFixes();
+  if (a === 'flood') openFlood();
+  if (a === 'flood-back') setTab('peta');
   if (a === 'back-routes') { state.selectedRoute = null; highlightRoute(null); render(); }
 }
 
@@ -562,6 +587,7 @@ function onSearch(text) {
   const q = text.trim().toLowerCase();
   if (state.tab === 'halte') {
     const list = stopList(q);
+    showStopsOnMap(q ? list.slice(0, 30).flatMap((x) => stopGroup(BUS, x.i).idx) : state.userLoc ? nearestStops(state.userLoc).flatMap((x) => stopGroup(BUS, x.i).idx) : []);
     $('#stopList').innerHTML = list.length ? list.map(stopRow).join('')
       : `<div class="empty">${mascotImg('batu', 70, { look: [0, 0.3] })}Halte "${esc(text.trim())}" belum ketemu. Coba nama lain, misalnya "Senayan" atau "Blok M".</div>`;
     bind(); return;
@@ -636,6 +662,7 @@ function showStop(i, fly) {
   const s = BUS.stops[i];
   if (fly) map.flyTo({ center: [s.lon, s.lat], zoom: Math.max(map.getZoom(), 16) });
   const group = stopGroup(BUS, i);
+  showStopsOnMap([...new Set([...(state.tab === 'halte' ? state.shownStops || [] : []), ...group.idx])]);
   const draw = () => {
     const list = nextBuses(BUS, group.idx, jakartaNow(), 6);
     return list.length ? list.map((a) => `<div class="arr"><span class="route-badge" style="background:${a.color};color:${a.text}">${esc(a.short)}</span><span class="dest">${esc(a.head)}</span><span class="wait ${a.wait < 300 ? 'soon' : ''}">${waitText(a.wait)}</span></div>`).join('') : '<div class="empty">Belum ada bus terjadwal sebentar lagi.</div>';
@@ -688,7 +715,7 @@ function showCard(html, refresh) {
   card.querySelector('.x').addEventListener('click', hideCard);
   cardRefresh = refresh || null;
 }
-function hideCard() { $('#card').hidden = true; cardRefresh = null; if (map.getLayer('rail-hl')) clearSelection(); }
+function hideCard() { $('#card').hidden = true; cardRefresh = null; if (map.getLayer('rail-hl')) clearSelection(); if (state.tab !== 'halte' && map.getLayer('stops')) showStopsOnMap([]); }
 
 function openCam(c, fly) {
   if (fly) map.flyTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 15) });
@@ -718,9 +745,23 @@ function locate(showList) {
     el.className = 'me-dot';
     meMarker?.remove();
     meMarker = new maplibregl.Marker({ element: el }).setLngLat(state.userLoc).addTo(map);
-    map.flyTo({ center: state.userLoc, zoom: 16 });
-    if (showList) setTab('halte');
-  }, () => alert('Lokasi tidak diizinkan. Kamu tetap bisa cari halte lewat kolom pencarian.'), { enableHighAccuracy: true, timeout: 10000 });
+    if (showList) showNearby(); else map.flyTo({ center: state.userLoc, zoom: 16 });
+  }, () => {
+    if (!showList) return alert('Lokasi tidak diizinkan. Kamu tetap bisa cari halte lewat kolom pencarian.');
+    state.userLoc = map.getCenter().toArray(); state.locFallback = true;
+    showNearby();
+  }, { enableHighAccuracy: true, timeout: 10000 });
+}
+
+function showNearby() {
+  const near = nearestStops(state.userLoc);
+  setTab('halte');
+  showStopsOnMap(near.flatMap((x) => stopGroup(BUS, x.i).idx));
+  if (near.length) {
+    const b = near.reduce((bb, x) => bb.extend([x.s.lon, x.s.lat]), new maplibregl.LngLatBounds(state.userLoc, state.userLoc));
+    const mobile = window.matchMedia('(max-width: 760px)').matches;
+    map.fitBounds(b, { padding: mobile ? { top: 80, left: 40, right: 40, bottom: window.innerHeight * sheetSize() + 40 } : 80, maxZoom: 16.5 });
+  }
 }
 
 /* ============ tombol peta ============ */
@@ -881,3 +922,93 @@ function exportCamFixes() {
   a.href = URL.createObjectURL(blob); a.download = 'cctv_overrides.json';
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+
+
+/* ============ mode Banjir (data Dinas SDA DKI via Jakarta Satu) ============ */
+let FLOOD = null;
+const FLOOD_LAYERS = ['flood-spots', 'flood-pumps', 'flood-tma'];
+const FOCUS_HIDE = ['buses', 'buses-label', 'trains', 'trains-label', 'cctv', 'cctv-cluster', 'cctv-count'];
+
+async function openFlood() {
+  if (!FLOOD) {
+    FLOOD = await fetch('data/banjir.json').then((r) => r.json());
+    const pts = (arr, extra = () => ({})) => ({ type: 'FeatureCollection', features: arr.map((x, i) => ({ type: 'Feature', properties: { i, ...extra(x) }, geometry: { type: 'Point', coordinates: x.p } })) });
+    map.addSource('flood-spots', { type: 'geojson', data: pts(FLOOD.genangan, (x) => ({ h: x.h || 10, n: x.n })) });
+    map.addSource('flood-pumps', { type: 'geojson', data: pts(FLOOD.pompa) });
+    map.addSource('flood-tma', { type: 'geojson', data: pts(FLOOD.tma) });
+    const before = map.getLayer('buses') ? 'buses' : undefined;
+    map.addLayer({ id: 'flood-spots', type: 'circle', source: 'flood-spots', layout: { visibility: 'none' },
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['interpolate', ['linear'], ['get', 'h'], 10, 3, 60, 6, 150, 9], 15, ['interpolate', ['linear'], ['get', 'h'], 10, 7, 60, 12, 150, 18]],
+        'circle-color': ['interpolate', ['linear'], ['get', 'h'], 10, '#8fc8ff', 40, '#3d95f0', 100, '#1d4fd1'],
+        'circle-opacity': 0.75, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }, before);
+    map.addLayer({ id: 'flood-pumps', type: 'circle', source: 'flood-pumps', minzoom: 11, layout: { visibility: 'none' },
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 16, 7], 'circle-color': '#14a39a', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } }, before);
+    map.addLayer({ id: 'flood-tma', type: 'circle', source: 'flood-tma', layout: { visibility: 'none' },
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 9], 'circle-color': '#fff', 'circle-stroke-color': '#f08a1c', 'circle-stroke-width': 3 } }, before);
+    for (const id of FLOOD_LAYERS) {
+      map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
+      map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
+    }
+  }
+  setTab('banjir');
+  for (const id of FLOOD_LAYERS) map.setLayoutProperty(id, 'visibility', 'visible');
+  // fokus ke banjir: sembunyikan armada & CCTV selama mode ini
+  for (const id of FOCUS_HIDE) map.setLayoutProperty(id, 'visibility', 'none');
+  friendMarkers.forEach((m) => (m.getElement().style.display = 'none'));
+  if (map.getZoom() > 12.5) map.easeTo({ zoom: 12 });
+}
+
+function hideFlood() {
+  if (!FLOOD || !map.getLayer('flood-spots')) return;
+  for (const id of FLOOD_LAYERS) map.setLayoutProperty(id, 'visibility', 'none');
+  applyLayers(); // kembalikan lapisan sesuai pilihan pengguna
+}
+
+function renderFlood() {
+  const c = map.getCenter().toArray();
+  const near = FLOOD.genangan.map((x, i) => ({ ...x, i, d: dist(c, x.p) })).filter((x) => x.d < 6000)
+    .sort((a, b) => b.n - a.n || (b.h || 0) - (a.h || 0)).slice(0, 8);
+  const rain = WX.data ? rainNote(WX.data) : null;
+  const legend = (dot, label, n) => `<div class="flood-legend-row">${dot}<span>${label}</span><b>${n}</b></div>`;
+  return `<button class="back" data-act="flood-back">${I.back} Kembali</button>
+    <h2 class="page-title">Banjir</h2>
+    <div class="flood-hero ${rain?.rain ? 'rainy' : ''}">${icon('banjir', 56)}
+      <div><b>${rain ? esc(rain.text) : 'Prakiraan hujan BMKG belum tersedia.'}</b>
+      <small>${WX.area ? `Prakiraan BMKG · ${esc(WX.area.kecamatan)}` : 'Prakiraan BMKG'}</small></div></div>
+    <div class="group-title">Di peta</div>
+    <div class="flood-legend">
+      ${legend('<i class="fl-dot spot"></i>', 'Titik rawan genangan (pernah tergenang)', FLOOD.genangan.length)}
+      ${legend('<i class="fl-dot tma"></i>', 'Pos pantau tinggi air', FLOOD.tma.length)}
+      ${legend('<i class="fl-dot pump"></i>', 'Rumah pompa air', FLOOD.pompa.length)}
+    </div>
+    <div class="group-title">Sering tergenang di sekitar peta</div>
+    <div class="list">${near.length ? near.map((x) => `<button class="row" data-flood="${x.i}">${icon('banjir', 40)}
+      <span class="txt"><b>${esc(x.lokasi || 'Tanpa nama')}</b><small>${x.n}× tergenang${x.h ? ` · hingga ${x.h} cm` : ''}${x.last ? ` · terakhir ${fmtDate(x.last)}` : ''}</small></span></button>`).join('')
+      : `<div class="empty">Tidak ada catatan genangan dalam 6 km dari tengah peta.</div>`}</div>
+    <p class="about" style="margin-top:12px">Data kejadian genangan 2022–2024 dan lokasi pompa/pos pantau dari <b>Dinas Sumber Daya Air DKI Jakarta</b> (Jakarta Satu). Tinggi air saat ini belum dibuka untuk publik; pantau status langsung di <a href="https://pantaubanjir.jakarta.go.id/" target="_blank" rel="noopener">Pantau Banjir ↗</a>.</p>`;
+}
+
+const fmtDate = (d) => new Date(d).toLocaleDateString('id', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function showFloodSpot(x) {
+  map.easeTo({ center: x.p, zoom: Math.max(map.getZoom(), 14.5) });
+  showCard(`<div class="card-head">${icon('banjir', 48)}<div><b>${esc(x.lokasi || 'Titik genangan')}</b><small>${esc(x.kota)}</small></div></div>
+    <div class="bubble">Pernah tergenang <b>${x.n}×</b>${x.h ? `, setinggi hingga <b>${x.h} cm</b>` : ''}.${x.last ? ` Terakhir tercatat ${fmtDate(x.last)}.` : ''}${x.sebab ? `<br>Penyebab: ${esc(x.sebab)}.` : ''}</div>
+    <div class="foot-note"><span>Data Dinas SDA DKI · bukan kondisi saat ini</span></div>`);
+}
+function showTma(x) {
+  showCard(`<div class="card-head">${icon('banjir', 48)}<div><b>${esc(x.nama)}</b><small>Pos pantau tinggi muka air</small></div></div>
+    <div class="arrivals"><div class="arr"><span class="dest">Waspada</span><span class="time">${esc(x.waspada)} cm</span></div>
+      <div class="arr"><span class="dest">Siaga</span><span class="time">${esc(x.siaga)} cm</span></div>
+      <div class="arr"><span class="dest">Bahaya</span><span class="time">${esc(x.bahaya)} cm</span></div></div>
+    <div class="foot-note"><span>Batas status dari Dinas SDA · angka langsung di Pantau Banjir</span></div>`);
+}
+function showPump(x) {
+  showCard(`<div class="card-head">${icon('banjir', 48)}<div><b>${esc(x.nama)}</b><small>Rumah pompa · ${x.unit || '?'} unit pompa</small></div></div>
+    <div class="bubble">${esc(x.alamat || '')}</div>`);
+}
+view.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-flood]');
+  if (b) showFloodSpot(FLOOD.genangan[+b.dataset.flood]);
+});

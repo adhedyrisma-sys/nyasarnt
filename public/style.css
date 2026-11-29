@@ -386,3 +386,18 @@ select.station { appearance: none; border: 0; background: var(--accent-soft); co
   .tabbar { padding-top: 6px; }
   .tabbar svg { width: 24px; height: 24px; }
 }
+
+/* ---------- mode Banjir ---------- */
+.flood-hero { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: var(--radius-xl); background: linear-gradient(160deg, #eef6ff, #e2eefc); border: 1px solid #e3ecfa; margin-bottom: 8px; }
+.flood-hero.rainy { background: linear-gradient(160deg, #e3efff, #d3e3fb); }
+.flood-hero b { display: block; font-size: 15px; line-height: 1.35; }
+.flood-hero small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 4px; }
+.flood-legend { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.flood-legend-row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; font-size: 14px; }
+.flood-legend-row + .flood-legend-row { border-top: 1px solid var(--line); }
+.flood-legend-row span { flex: 1; }
+.flood-legend-row b { font-variant-numeric: tabular-nums; }
+.fl-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.fl-dot.spot { background: #3d95f0; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #3d95f0; opacity: .85; }
+.fl-dot.tma { background: #fff; border: 3px solid #f08a1c; }
+.fl-dot.pump { background: #14a39a; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #14a39a; }
