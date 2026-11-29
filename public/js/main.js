@@ -82,10 +82,17 @@ map.on('moveend', () => {
 });
 
 function softenBasemap() {
+  // Peta dasar polos: buang perisai jalan, bandara, batas wilayah, blok permukiman & label kawasan kecil
+  const HIDE = /^(highway-shield|road_shield|airport|boundary|landuse_residential|aeroway|label_other|waterway_line_label)/;
   for (const l of map.getStyle().layers) {
-    if (l.type === 'background') map.setPaintProperty(l.id, 'background-color', '#f3f6fc');
-    if (/water/.test(l.id) && l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#cfe2ff');
-    if (/park|wood|grass/.test(l.id) && l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#e2f3df');
+    if (HIDE.test(l.id)) { map.setLayoutProperty(l.id, 'visibility', 'none'); continue; }
+    if (l.id === 'label_village') map.setLayerZoomRange(l.id, 13, 24);
+    if (l.id === 'building') { map.setPaintProperty(l.id, 'fill-color', '#e9ebf0'); map.setPaintProperty(l.id, 'fill-opacity', 0.7); }
+    if (/^highway_(minor|major_inner|motorway_inner|motorway_bridge_inner)$/.test(l.id)) map.setPaintProperty(l.id, 'line-color', '#ffffff');
+    if (/^highway_(major_casing|motorway_casing|motorway_bridge_casing)$/.test(l.id)) map.setPaintProperty(l.id, 'line-color', '#dde1e8');
+    if (l.type === 'background') map.setPaintProperty(l.id, 'background-color', '#f3f4f7');
+    if (/water/.test(l.id) && l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#d5e5f6');
+    if (/park|wood|grass/.test(l.id) && l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#e6efe2');
     // rel dari peta dasar: garis abu-abu tipis yang sudah tampil sejak zoom 10 (lintasan berwarna hanya saat dipilih)
     if (/^railway/.test(l.id)) {
       map.setLayerZoomRange(l.id, /transit|service/.test(l.id) ? 12 : 10, 24);
@@ -231,6 +238,7 @@ async function addLayers() {
   });
 
   addFriends();
+  map.on('zoomend', friendsVisibility);
   applyLayers();
 }
 
@@ -256,6 +264,11 @@ function addFriends() {
   }
 }
 
+function friendsVisibility() {
+  const show = state.layers.teman && map.getZoom() < 15;
+  friendMarkers.forEach((m) => (m.getElement().style.display = show ? '' : 'none'));
+}
+
 function applyLayers() {
   const vis = (on) => (on ? 'visible' : 'none');
   const L = state.layers;
@@ -263,7 +276,7 @@ function applyLayers() {
   for (const id of ['trains', 'trains-label', 'rail-hl', 'rail-hl-casing', 'stations', 'stations-label']) map.setLayoutProperty(id, 'visibility', vis(L.kereta));
   for (const id of ['stops', 'stops-label']) map.setLayoutProperty(id, 'visibility', vis(L.halte));
   for (const id of ['cctv', 'cctv-cluster', 'cctv-count']) map.setLayoutProperty(id, 'visibility', vis(L.cctv));
-  friendMarkers.forEach((m) => (m.getElement().style.display = L.teman ? '' : 'none'));
+  friendsVisibility();
 }
 
 /* ============ detak simulasi ============ */
@@ -371,18 +384,6 @@ function renderHome() {
       <div class="meta"><small>Koridor ${esc(r.short)} · tiap ~${r.headway || '?'} mnt</small><b>${esc(r.long)}</b></div>
     </button>`).join('');
   return `${header()}${searchBox()}
-    <div class="stats">
-      <div class="stat"><div class="stat-label"><i>${I.bus}</i>Bus jalan</div>
-        <div class="stat-row"><div class="stat-val"><span data-live="bus">${busFeats.length.toLocaleString('id')}</span><small>unit</small></div></div></div>
-      <div class="stat"><div class="stat-label"><i>${I.train}</i>Kereta jalan</div>
-        <div class="stat-row"><div class="stat-val"><span data-live="train">${trainFeats.length}</span><small>rangkaian</small></div></div></div>
-    </div>
-    <div data-live-weather>${weatherCardHTML()}</div>
-    <div class="hero">
-      <div class="gang">${mascotImg('batu', 70, { look: [0.5, 0] })}${mascotImg('awan', 128, { look: [0, 0.35] })}${mascotImg('bunga', 76, { look: [-0.5, 0] })}</div>
-      <h2>Mau ke mana hari ini? <br>Kami temani, biar nggak nyasar.</h2>
-      <button class="pill-btn" data-act="nearby">Cari halte terdekat</button>
-    </div>
     <div class="sec-title"><h3>Mau naik apa?</h3></div>
     <div class="tiles">
       <button class="tile awan" data-act="focus-bus">${icon('bus', 68)}<b>Bus</b><span><span data-live="bus">${busFeats.length.toLocaleString('id')}</span> · simulasi</span></button>
@@ -404,6 +405,13 @@ function renderHome() {
     </div>
     <div class="sec-title"><h3>Koridor BRT</h3><button data-tab-go="rute">Semua</button></div>
     <div class="hscroll">${corridors}</div>
+    <div class="hero">
+      <div class="gang">${mascotImg('batu', 70, { look: [0.5, 0] })}${mascotImg('awan', 128, { look: [0, 0.35] })}${mascotImg('bunga', 76, { look: [-0.5, 0] })}</div>
+      <h2>Mau ke mana hari ini? <br>Kami temani, biar nggak nyasar.</h2>
+      <button class="pill-btn" data-act="nearby">Cari halte terdekat</button>
+    </div>
+    <div class="sec-title"><h3>Cuaca</h3></div>
+    <div data-live-weather>${weatherCardHTML()}</div>
     <div class="about">Posisi bus &amp; kereta di Nyasarn't adalah <b>simulasi dari jadwal resmi</b>, bukan GPS asli, jadi bisa meleset. Tidak berafiliasi dengan TransJakarta, KAI, MRT, atau LRT.</div>`;
 }
 
@@ -534,7 +542,10 @@ function bind() {
   const st = $('#station', view);
   if (st) st.addEventListener('change', () => { state.station = st.value; localStorage.setItem('nyasarnt.station', st.value); $('[data-live="arrivals"]').innerHTML = arrivalsHTML(); });
   const q = $('#q', view);
-  if (q) q.addEventListener('input', () => onSearch(q.value));
+  if (q) {
+    q.addEventListener('input', () => onSearch(q.value));
+    q.addEventListener('focus', () => { if (window.matchMedia('(max-width: 760px)').matches && sheetSize() < 0.8) setSheet(0.9); });
+  }
 }
 
 function act(a) {
@@ -772,12 +783,6 @@ async function initWeather() {
 }
 
 function paintWeather() {
-  const chip = $('#wx');
-  if (WX.data) {
-    const now = upcoming(WX.data, 1)[0];
-    chip.innerHTML = `${icon(iconFor(now.code), 26)}<b>${now.t}°</b><span>${esc(now.desc)} · ${esc(WX.area.kecamatan)}</span>`;
-    chip.hidden = false;
-  } else chip.hidden = true;
   document.querySelectorAll('[data-live-weather]').forEach((el) => (el.innerHTML = weatherCardHTML()));
   const open = $('#card [data-wx-card]');
   if (open) open.outerHTML = weatherDetailHTML();
@@ -817,7 +822,6 @@ function weatherDetailHTML() {
 }
 
 function openWeather() { if (WX.data) showCard(weatherDetailHTML()); }
-document.getElementById('wx').addEventListener('click', openWeather);
 view.addEventListener('click', (e) => { if (e.target.closest('[data-wx-open]')) openWeather(); });
 
 

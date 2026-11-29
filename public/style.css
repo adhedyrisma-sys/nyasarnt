@@ -352,3 +352,37 @@ select.station { appearance: none; border: 0; background: var(--accent-soft); co
   .hero h2 br { display: none; }
   .pill-btn { height: 46px; }
 }
+
+/* ---------- kontrol peta: satu kolom (gaya kartu putih) ---------- */
+.map-controls .stack { display: flex; flex-direction: column; background: #fff; border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.map-controls .stack button { width: 44px; height: 44px; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--ink); background: none; border-radius: 0; box-shadow: none; }
+.map-controls .stack button + button { border-top: 1px solid var(--line); }
+.map-controls .stack button.zoom { font-size: 22px; font-weight: 400; }
+.map-controls .stack button.on { background: var(--ink); color: #fff; }
+
+/* ---------- HP: peta penuh, panel bawah ringkas (pola peta + lembar bawah) ---------- */
+@media (max-width: 760px) {
+  .map-controls .stack button.zoom { display: none; }      /* cubit untuk zoom */
+  .clock-chip { padding: 6px 12px; font-size: 12px; gap: 6px; }
+  .friend-marker { width: 46px; height: 46px; }
+  .panel-scroll { padding: 2px 16px 20px; }
+  .top { margin-bottom: 10px; }
+  .brand { gap: 8px; }
+  .brand-logo { width: 34px; height: 34px; box-shadow: 0 4px 10px rgba(91, 108, 255, .3); }
+  .brand-logo img { width: 30px; height: 30px; }
+  .brand h1 { font-size: 21px; }
+  .tagline { display: none; }
+  .search { margin-bottom: 14px; }
+  .search input { height: 46px; font-size: 16px; }          /* 16px: iOS tidak auto-zoom saat mengetik */
+  .tiles { gap: 8px; }
+  .tile { padding: 8px 6px 10px; border-radius: 18px; }
+  .tile .icon { width: 54px !important; height: 54px !important; margin: 2px auto 4px; }
+  .tile b { font-size: 14px; }
+  .minis { margin-bottom: 20px; }
+  .mini .icon { width: 44px !important; height: 44px !important; }
+  .sec-title h3 { font-size: 18px; }
+  .foryou { padding: 12px; }
+  .hscroll { grid-auto-columns: 62%; }
+  .tabbar { padding-top: 6px; }
+  .tabbar svg { width: 24px; height: 24px; }
+}
